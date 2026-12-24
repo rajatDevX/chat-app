@@ -59,5 +59,7 @@ input:focus-visible, button:focus-visible { outline: 2px solid #0f6b5c; outline-
 .bubble { padding: 8px 12px; border-radius: 10px; background: #edf2f1; overflow-wrap: anywhere; }
 .mine .bubble { background: #0f6b5c; color: #fff; }
 
+.error { margin: 0; padding: 8px 16px; color: #a3261b; font-size: 0.9rem; }
+
 .composer { display: flex; gap: 8px; padding: 12px; border-top: 1px solid #cbd8d5; }
 .composer input { flex: 1; }
