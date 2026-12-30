@@ -1,25 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import mongoose from "mongoose";
 import { Server } from "socket.io";
 import { AiError, answerQuestion, explainAiError, summarise } from "./ai.js";
 import { finishRequest, reserveRequest } from "./aiUsage.js";
+import { limitConnections, trackConnection } from "./limits.js";
 import { getRecentMessages, MAX_AI_TEXT, MAX_NAME, MAX_TEXT, Message } from "./Message.js";
 
-const PORT = 3001; // must match the proxy in client/vite.config.js
+// Live mode: the host chooses the port, and this server also sends the React app.
+// While coding, Vite sends the React app and expects this server on port 3001.
+const LIVE = process.env.NODE_ENV === "production";
+const PORT = (LIVE && process.env.PORT) || 3001;
+const CLIENT_FOLDER = fileURLToPath(new URL("../client/dist", import.meta.url));
 const HISTORY_LIMIT = 50;
 const DB_TIMEOUT_MS = 5000;
 
-// Spam protection: each user can send 5 messages in any 10 seconds
-const RATE_LIMIT = 5;
-const RATE_WINDOW_MS = 10_000;
 const TYPING_GAP_MS = 1000;
 
-// The free Gemini plan has limits, so each user gets 3 AI requests per minute.
-// The limit for the whole app is in aiUsage.js.
-const AI_RATE_LIMIT = 3;
-const AI_RATE_WINDOW_MS = 60_000;
 const AI_CONTEXT_MESSAGES = 30;
 const SUMMARY_MESSAGES = 100;
 const MIN_SUMMARY_MESSAGES = 5;
@@ -27,7 +26,8 @@ const AI_MENTION = /(^|\s)@ai\b/i;
 
 const app = express();
 const httpServer = createServer(app);
-const io = new Server(httpServer);
+const io = new Server(httpServer, { maxHttpBufferSize: 100_000 }); // 100 KB
+io.use(limitConnections);
 
 // Everyone who has joined the room: socket id -> name
 const users = new Map();
@@ -35,6 +35,8 @@ const users = new Map();
 app.get("/health", (req, res) => {
   res.json({ ok: true, online: users.size });
 });
+
+if (LIVE) app.use(express.static(CLIENT_FOLDER));
 
 // Never trust the browser: anything that is not a string becomes empty
 function clean(value) {
@@ -55,18 +57,6 @@ function toChatMessage(doc) {
 
 async function getHistory() {
   return (await getRecentMessages(HISTORY_LIMIT)).map(toChatMessage);
-}
-
-// Allows `limit` calls in any `windowMs`. Returns 0 if allowed, else seconds to wait.
-function createLimiter(limit, windowMs) {
-  let times = [];
-  return () => {
-    const now = Date.now();
-    times = times.filter((time) => now - time < windowMs);
-    if (times.length >= limit) return Math.ceil((windowMs - (now - times[0])) / 1000);
-    times.push(now);
-    return 0;
-  };
 }
 
 // Every AI request goes through here, so the limits always apply
@@ -134,8 +124,7 @@ function sendOnlineList() {
 }
 
 io.on("connection", (socket) => {
-  const checkMessageLimit = createLimiter(RATE_LIMIT, RATE_WINDOW_MS);
-  const checkAiLimit = createLimiter(AI_RATE_LIMIT, AI_RATE_WINDOW_MS);
+  const { checkMessageLimit, checkAiLimit } = trackConnection(socket);
   let lastTyping = 0;
 
   socket.on("join", async (rawName) => {
@@ -247,6 +236,6 @@ try {
   process.exit(1);
 }
 
-httpServer.listen(PORT, () => {
+httpServer.listen(PORT, "0.0.0.0", () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });

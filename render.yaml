@@ -1,0 +1,20 @@
+# Settings for hosting on Render (https://render.com)
+services:
+  - type: web
+    name: chat-app
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      # Secret values: type these in Render's dashboard, never here
+      - key: MONGODB_URI
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: AI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip

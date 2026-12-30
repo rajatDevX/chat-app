@@ -37,6 +37,10 @@ export default function ChatRoom({ name }) {
       setConnected(true);
       socket.emit("join", name);
     }
+    // The server refused us, for example because of too many open tabs
+    function handleConnectError(err) {
+      if (!socket.active) setError(err.message);
+    }
     function handleDisconnect() {
       setConnected(false);
       setPeople([]);
@@ -83,6 +87,7 @@ export default function ChatRoom({ name }) {
     }
 
     socket.on("connect", handleConnect);
+    socket.on("connect_error", handleConnectError);
     socket.on("disconnect", handleDisconnect);
     socket.on("message", handleMessage);
     socket.on("history", handleHistory);
@@ -98,6 +103,7 @@ export default function ChatRoom({ name }) {
     return () => {
       typingTimers.forEach(clearTimeout);
       socket.off("connect", handleConnect);
+      socket.off("connect_error", handleConnectError);
       socket.off("disconnect", handleDisconnect);
       socket.off("message", handleMessage);
       socket.off("history", handleHistory);
