@@ -2,6 +2,8 @@
 
 Create a private room, share its link, and chat live. Anyone in the room can ask `@ai` about the conversation.
 
+**[Try it live](https://chat-app-c9q6.onrender.com)** (the free server sleeps when nobody is using it, so the first visit can take about a minute)
+
 ![Chat room with an AI answer and a private summary](docs/desktop.png)
 
 ## Features
@@ -103,5 +105,4 @@ There is no login. If the creator turns off approval, anyone with a room's link,
 
 ## Next
 
-- Live demo
 - Login, so your messages and rooms stay yours on every device
