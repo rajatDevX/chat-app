@@ -21,7 +21,9 @@ export default function JoinForm({ room, isCreator, asGuest, onSwitch, startName
         <p>
           {isPublic
             ? "One public room. Pick a name and start talking."
-            : "You have a link to this room. Pick a name to join."}
+            : room.approval && (!isCreator || asGuest)
+              ? "Pick a name. The creator must let you in the first time."
+              : "You have a link to this room. Pick a name to join."}
         </p>
         {isCreator && (
           <div className="creator-note">

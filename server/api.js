@@ -16,13 +16,19 @@ api.post("/rooms", limitRequests("newRooms"), async (req, res) => {
   const problem = checkPasswordRules(password);
   if (problem) return res.status(400).json({ error: problem });
 
-  res.status(201).json(await createRoom(name, password));
+  const approval = req.body.approval !== false; // on, unless the creator turned it off
+  res.status(201).json(await createRoom(name, password, approval));
 });
 
 api.get("/rooms/:id", limitRequests("roomLookups"), async (req, res) => {
   const room = await findRoom(req.params.id);
   if (!room) return res.status(404).json({ error: "This room does not exist." });
-  res.json({ id: room._id, name: room.name, hasPassword: Boolean(room.passwordHash) });
+  res.json({
+    id: room._id,
+    name: room.name,
+    hasPassword: Boolean(room.passwordHash),
+    approval: Boolean(room.approval),
+  });
 });
 
 // Express sends every error from the routes above to this function

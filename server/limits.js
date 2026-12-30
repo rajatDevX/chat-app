@@ -8,6 +8,7 @@ const DAY = 24 * HOUR;
 const TAB_MESSAGES = [5, 10_000]; // 5 messages in any 10 seconds
 const TAB_AI = [3, MINUTE];
 const TAB_DELETES = [10, 10_000];
+const TAB_CREATOR = [30, 10_000]; // creator controls, e.g. letting many people in
 
 // Limits for one IP address, so refreshing the page does not reset them.
 // They are higher, because people on the same WiFi share one IP address.
@@ -17,6 +18,7 @@ const IP_MESSAGES = [20, 10_000];
 const IP_AI = [6, MINUTE];
 const IP_AI_DAY = [20, DAY];
 const IP_WRONG_PASSWORDS = [10, 10 * MINUTE];
+const IP_JOIN_REQUESTS = [20, 10 * MINUTE];
 const IP_NEW_ROOMS = [10, HOUR];
 const IP_ROOM_LOOKUPS = [60, MINUTE];
 
@@ -80,6 +82,7 @@ function getVisitor(ip) {
       ai: createLimiter(IP_AI),
       aiDay: createLimiter(IP_AI_DAY),
       wrongPasswords: createLimiter(IP_WRONG_PASSWORDS),
+      joinRequests: createLimiter(IP_JOIN_REQUESTS),
       newRooms: createLimiter(IP_NEW_ROOMS),
       roomLookups: createLimiter(IP_ROOM_LOOKUPS),
     });
@@ -132,6 +135,8 @@ export function trackConnection(socket) {
   return {
     wrongPasswords: visitor.wrongPasswords,
     checkMessageLimit: checkAll(createLimiter(TAB_MESSAGES), visitor.messages),
+    checkRequestLimit: checkAll(visitor.joinRequests),
+    checkCreatorLimit: checkAll(createLimiter(TAB_CREATOR)),
     checkDeleteLimit: checkAll(createLimiter(TAB_DELETES)),
     checkAiLimit: checkAll(createLimiter(TAB_AI), visitor.ai, visitor.aiDay),
   };

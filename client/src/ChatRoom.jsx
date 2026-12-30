@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { socket } from "./socket.js";
 import { getUserKey } from "./keys.js";
 import Composer from "./Composer.jsx";
+import JoinRequests from "./JoinRequests.jsx";
 import MessageList from "./MessageList.jsx";
 import OnlineList from "./OnlineList.jsx";
 import RoomSettings from "./RoomSettings.jsx";
@@ -23,8 +24,8 @@ function mergeMessages(history, current) {
   return [...byId.values()].sort((a, b) => a.time - b.time);
 }
 
-// onReject(message): the server did not let us in. onDeleted(): the room is gone.
-export default function ChatRoom({ room, name, password, creatorKey, onReject, onDeleted }) {
+// onReject(message): we were not let in. onClosed(message): we cannot stay in this room.
+export default function ChatRoom({ room, name, password, creatorKey, onReject, onClosed }) {
   const [messages, setMessages] = useState([]);
   const [people, setPeople] = useState([]);
   const [typing, setTyping] = useState([]); // [{ id, name }]
@@ -33,6 +34,9 @@ export default function ChatRoom({ room, name, password, creatorKey, onReject, o
   const [error, setError] = useState("");
   const [showPeople, setShowPeople] = useState(false); // used on mobile only
   const [isCreator, setIsCreator] = useState(false);
+  const [waiting, setWaiting] = useState(false); // the creator has not answered yet
+  const [requests, setRequests] = useState([]); // people waiting; only for the creator
+  const [approval, setApproval] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -56,7 +60,10 @@ export default function ChatRoom({ room, name, password, creatorKey, onReject, o
         if (timedOut) return setError("No reply from the server. Please refresh the page.");
         if (reply.error) return onReject(reply.error);
         setError("");
+        setWaiting(Boolean(reply.waiting));
+        if (reply.waiting) return;
         setIsCreator(reply.isCreator);
+        setApproval(reply.approval);
         setConnected(true);
       });
     }
@@ -67,6 +74,7 @@ export default function ChatRoom({ room, name, password, creatorKey, onReject, o
     function handleDisconnect() {
       setConnected(false);
       setPeople([]);
+      setRequests([]);
       setDrafts([]);
     }
     function handleMessage(message) {
@@ -84,6 +92,19 @@ export default function ChatRoom({ room, name, password, creatorKey, onReject, o
     function handleDeleted({ id }) {
       deletedIds.add(id); // the history may still be on its way with this message
       setMessages((old) => old.filter((m) => m.id !== id));
+    }
+    function handleAdmitted() {
+      setWaiting(false);
+      setConnected(true);
+    }
+    function handleDenied() {
+      onReject("The creator did not let you in.");
+    }
+    function handleRemoved() {
+      onClosed("The creator removed you from this room.");
+    }
+    function handleRoomDeleted() {
+      onClosed("The creator deleted this room.");
     }
     function handleCleared() {
       setMessages([]);
@@ -122,7 +143,11 @@ export default function ChatRoom({ room, name, password, creatorKey, onReject, o
     socket.on("history", handleHistory);
     socket.on("deleted", handleDeleted);
     socket.on("cleared", handleCleared);
-    socket.on("room-deleted", onDeleted);
+    socket.on("room-deleted", handleRoomDeleted);
+    socket.on("removed", handleRemoved);
+    socket.on("admitted", handleAdmitted);
+    socket.on("denied", handleDenied);
+    socket.on("requests", setRequests);
     socket.on("notice", setError);
     socket.on("ai-start", handleAiStart);
     socket.on("ai-text", handleAiText);
@@ -143,7 +168,11 @@ export default function ChatRoom({ room, name, password, creatorKey, onReject, o
       socket.off("history", handleHistory);
       socket.off("deleted", handleDeleted);
       socket.off("cleared", handleCleared);
-      socket.off("room-deleted", onDeleted);
+      socket.off("room-deleted", handleRoomDeleted);
+      socket.off("removed", handleRemoved);
+      socket.off("admitted", handleAdmitted);
+      socket.off("denied", handleDenied);
+      socket.off("requests", setRequests);
       socket.off("notice", setError);
       socket.off("ai-start", handleAiStart);
       socket.off("ai-text", handleAiText);
@@ -155,13 +184,24 @@ export default function ChatRoom({ room, name, password, creatorKey, onReject, o
     };
   }, []); // the parent opens a new ChatRoom for another room or name
 
-  function handleDelete(id) {
-    if (!window.confirm("Delete this message for everyone?")) return;
+  // Sends a request that the server answers with { ok } or { error }
+  function send(event, data) {
     setError("");
-    socket.timeout(8000).emit("delete", id, (timedOut, reply) => {
+    socket.timeout(8000).emit(event, data, (timedOut, reply) => {
       if (timedOut) setError("No reply from the server. Please try again.");
       else if (reply.error) setError(reply.error);
     });
+  }
+
+  function handleDelete(id) {
+    if (window.confirm("Delete this message for everyone?")) send("delete", id);
+  }
+
+  function handleRemove(person) {
+    const after = approval
+      ? "They must ask you again to come back."
+      : "They can come back with the link, because Ask me first is off in Settings.";
+    if (window.confirm(`Remove ${person.name}? ${after}`)) send("remove-person", person.id);
   }
 
   async function copyLink() {
@@ -181,11 +221,31 @@ export default function ChatRoom({ room, name, password, creatorKey, onReject, o
     .map((t) => t.name);
   const status = connected ? `${people.length} online` : "Connecting…";
 
+  if (waiting) {
+    return (
+      <div className="join-page">
+        <div className="join" role="status">
+          <h1>Waiting for the creator</h1>
+          <p>
+            {name}, your request to join {room.name} was sent. Keep this page open.
+            The chat opens as soon as the creator lets you in.
+          </p>
+          <a href="/">Cancel</a>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="layout">
       <aside className={showPeople ? "sidebar open" : "sidebar"} id="people">
         <h2>{status}</h2>
-        <OnlineList people={people} myId={socket.id} />
+        <OnlineList
+          people={people}
+          myId={socket.id}
+          canRemove={isCreator}
+          onRemove={handleRemove}
+        />
       </aside>
 
       <main className="chat">
@@ -218,7 +278,10 @@ export default function ChatRoom({ room, name, password, creatorKey, onReject, o
           </button>
         </header>
 
-        {isCreator && showSettings && <RoomSettings />}
+        <JoinRequests requests={requests} onAnswer={send} />
+        {isCreator && showSettings && (
+          <RoomSettings approval={approval} onApprovalChange={setApproval} />
+        )}
         <Summary connected={connected} />
         <MessageList messages={messages} drafts={drafts} isCreator={isCreator} onDelete={handleDelete} />
         <TypingLine names={typingNames} />

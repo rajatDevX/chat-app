@@ -54,7 +54,7 @@ export default function RoomPage({ roomId, startName }) {
         password={me.password}
         creatorKey={asGuest ? undefined : creatorKey}
         onReject={handleReject}
-        onDeleted={() => setProblem("The creator deleted this room.")}
+        onClosed={setProblem}
       />
     );
   }

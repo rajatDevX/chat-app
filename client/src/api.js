@@ -11,11 +11,11 @@ async function request(path, options) {
   return data;
 }
 
-export function createRoom(name, password) {
+export function createRoom(name, password, approval) {
   return request("/rooms", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, password }),
+    body: JSON.stringify({ name, password, approval }),
   });
 }
 

@@ -6,6 +6,7 @@ export default function Home({ onCreated }) {
   const [name, setName] = useState("");
   const [roomName, setRoomName] = useState("");
   const [password, setPassword] = useState("");
+  const [approval, setApproval] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
 
@@ -14,7 +15,7 @@ export default function Home({ onCreated }) {
     setCreating(true);
     setError("");
     try {
-      const { id, creatorKey } = await createRoom(roomName, password);
+      const { id, creatorKey } = await createRoom(roomName, password, approval);
       if (!saveCreatorKey(id, creatorKey)) {
         throw new Error("Your browser blocks saved data, so it cannot remember that the room is yours.");
       }
@@ -29,7 +30,7 @@ export default function Home({ onCreated }) {
     <div className="join-page">
       <form className="join" onSubmit={handleSubmit}>
         <h1>Start a room. Share the link.</h1>
-        <p>Only people with your link can come in. Add a password to be safer.</p>
+        <p>You decide who comes in, even if someone forwards your link.</p>
 
         <label htmlFor="name">Your name</label>
         <input
@@ -57,6 +58,14 @@ export default function Home({ onCreated }) {
           maxLength={100}
           autoComplete="new-password"
         />
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={approval}
+            onChange={(e) => setApproval(e.target.checked)}
+          />
+          Ask me first when someone new wants to join
+        </label>
         {error && <p className="join-error" role="alert">{error}</p>}
         <button disabled={!name.trim() || !roomName.trim() || creating}>
           {creating ? "Creating…" : "Create room"}

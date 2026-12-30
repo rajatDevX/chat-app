@@ -64,6 +64,8 @@ input:focus-visible, button:focus-visible { outline: 3px solid #5b6ee0; outline-
 }
 .join { width: 100%; max-width: 380px; display: grid; gap: 14px; }
 .join input { width: 100%; }
+.join .check, .settings .check { display: flex; align-items: center; gap: 10px; font-weight: 400; }
+.join .check input, .settings .check input { flex: none; width: 20px; height: 20px; margin: 0; padding: 0; accent-color: var(--marigold); }
 .join h1 { font-size: 2.25rem; line-height: 1.1; letter-spacing: -0.02em; }
 .join p { margin-bottom: 14px; color: #c6cbea; }
 .join label { font-weight: 600; }
@@ -86,6 +88,7 @@ input:focus-visible, button:focus-visible { outline: 3px solid #5b6ee0; outline-
 .people { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
 .people li { display: flex; align-items: center; gap: 10px; }
 .person-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remove { margin-left: auto; padding: 4px 8px; font-size: 0.8rem; color: #fff; background: var(--ink-soft); }
 .you-tag { color: #c6cbea; font-size: 0.8rem; }
 
 .chat { min-height: 0; display: flex; flex-direction: column; }
@@ -109,6 +112,11 @@ input:focus-visible, button:focus-visible { outline: 3px solid #5b6ee0; outline-
   text-decoration: none;
 }
 a:focus-visible { outline: 3px solid #5b6ee0; outline-offset: 2px; }
+
+.requests { margin: 0; padding: 10px 20px; list-style: none; display: grid; gap: 10px; max-height: 30dvh; overflow-y: auto; background: #fff6df; border-bottom: 1px solid var(--line); }
+.requests li { display: flex; align-items: center; gap: 10px; }
+.request-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.requests button { flex: none; padding: 8px 12px; font-size: 0.9rem; }
 
 .settings { display: grid; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
 .settings label { font-weight: 600; font-size: 0.9rem; }
@@ -198,6 +206,7 @@ a:focus-visible { outline: 3px solid #5b6ee0; outline-offset: 2px; }
   .chat header { flex-wrap: wrap; padding: 10px 14px; }
   .chat h1 { flex-basis: 100%; }
   .settings { padding: 12px 14px; }
+  .requests { padding: 10px 14px; }
   .messages { padding: 14px; }
   .summary { padding: 8px 14px; }
   .message { max-width: 88%; }

@@ -8,7 +8,8 @@ Create a private room, share its link, and chat live. Anyone in the room can ask
 
 **Rooms**
 - Create a room and share its link, with a password if you want one
-- The creator can change the password, delete any message, clear the chat or delete the room
+- The creator lets each new person in, so a forwarded link is not enough
+- The creator can remove people, change the password, delete any message, clear the chat or delete the room
 - Messages, online users and AI answers stay inside their own room
 - A public room is open to everyone
 
@@ -98,7 +99,7 @@ server/limits.js       Limits per tab and per IP address
 
 ## Privacy
 
-There is no login. Anyone with a room's link, and its password if it has one, can read that room. Your browser keeps a random key that marks your messages as yours; the server saves only a hash of it. A creator key works the same way, so you are the creator only in the browser where you made the room. When someone uses an AI feature, recent messages are sent to Google Gemini. On the free tier, Google may use them to improve its products.
+There is no login. If the creator turns off approval, anyone with a room's link, and its password if it has one, can read that room. Names are not verified, so check who is asking before you let them in. Your browser keeps a random key that marks your messages as yours; the server saves only a hash of it. A creator key works the same way, so you are the creator only in the browser where you made the room. When someone uses an AI feature, recent messages are sent to Google Gemini. On the free tier, Google may use them to improve its products.
 
 ## Next
 

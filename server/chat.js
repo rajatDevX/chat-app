@@ -7,7 +7,8 @@ import {
   getRecentMessages, inRoom, MAX_AI_TEXT, MAX_NAME, MAX_TEXT, Message,
 } from "./Message.js";
 import {
-  checkPasswordRules, deleteRoom, findRoom, hashKey, isPasswordRight, setPassword,
+  addMembers, checkPasswordRules, deleteRoom, findRoom, hashKey, isPasswordRight,
+  removeMember, setApproval, setPassword,
 } from "./Room.js";
 
 const HISTORY_LIMIT = 50;
@@ -15,12 +16,17 @@ const TYPING_GAP_MS = 1000;
 const AI_CONTEXT_MESSAGES = 30;
 const SUMMARY_MESSAGES = 100;
 const MIN_SUMMARY_MESSAGES = 5;
+const MAX_WAITING = 50; // join requests one room can hold
 const AI_MENTION = /(^|\s)@ai\b/i;
 
 let io;
 
 // Everyone who is inside a room: socket id -> { name, roomId, owner, isCreator }
 const users = new Map();
+
+// People waiting for the creator: socket id -> { name, roomId, owner, isCreator: false }.
+// They are not in the room yet, so they receive nothing from it.
+const waiting = new Map();
 
 export function countOnline() {
   return users.size;
@@ -85,8 +91,55 @@ function sendSystemMessage(roomId, text) {
 function sendOnlineList(roomId) {
   const list = [...users]
     .filter(([, user]) => user.roomId === roomId)
-    .map(([id, user]) => ({ id, name: user.name }));
+    .map(([id, user]) => ({ id, name: user.name, isCreator: user.isCreator }));
   toRoom(roomId).emit("online", list);
+}
+
+function getWaiting(roomId) {
+  return [...waiting].filter(([, person]) => person.roomId === roomId);
+}
+
+// Tell the creator who wants to come in
+function sendRequests(roomId) {
+  const list = getWaiting(roomId).map(([id, person]) => ({ id, name: person.name }));
+  io.to(`creator:${roomId}`).emit("requests", list);
+}
+
+// Puts someone in the room. `tell` lets their browser know before anything else arrives.
+async function enterRoom(socket, user, tell) {
+  const { roomId, owner, name, isCreator } = user;
+  users.set(socket.id, user);
+  // Enter the room before reading history, so no message is missed in between
+  socket.join([`room:${roomId}`, ownerChannel(roomId, owner)]);
+  if (isCreator) socket.join(`creator:${roomId}`);
+  tell();
+  sendSystemMessage(roomId, `${name} joined`);
+  sendOnlineList(roomId);
+  if (isCreator) sendRequests(roomId);
+
+  try {
+    const docs = await getRecentMessages(roomId, HISTORY_LIMIT);
+    // They may have been removed while we were reading
+    if (users.has(socket.id)) {
+      socket.emit("history", docs.map((doc) => toChatMessage(doc, owner)));
+    }
+  } catch (err) {
+    console.error("Could not load history:", err.message);
+    socket.emit("notice", "Could not load old messages.");
+  }
+}
+
+// Lets waiting people in. One person may be waiting in more than one tab.
+async function admit(roomId, isChosen) {
+  const chosen = getWaiting(roomId).filter(([, person]) => isChosen(person));
+  for (const [id] of chosen) waiting.delete(id);
+  sendRequests(roomId);
+  await Promise.all(
+    chosen.map(([id, person]) => {
+      const socket = io.sockets.sockets.get(id);
+      return socket && enterRoom(socket, person, () => socket.emit("admitted"));
+    })
+  );
 }
 
 // Every AI request goes through here, so the limits always apply
@@ -159,8 +212,10 @@ async function checkPassword(room, password, wrongPasswords) {
 }
 
 function handleConnection(socket) {
-  const { checkMessageLimit, checkDeleteLimit, checkAiLimit, wrongPasswords } =
-    trackConnection(socket);
+  const {
+    checkMessageLimit, checkDeleteLimit, checkAiLimit, checkCreatorLimit,
+    checkRequestLimit, wrongPasswords,
+  } = trackConnection(socket);
   const owner = getOwner(socket.handshake.auth.key);
   let joining = false;
   let lastTyping = 0;
@@ -186,14 +241,15 @@ function handleConnection(socket) {
   function onCreatorRequest(event, failText, work) {
     onRequest(event, failText, async (user, reply, data) => {
       if (!user.isCreator) return reply({ error: "Only the room's creator can do this." });
-      const wait = checkDeleteLimit();
+      const wait = checkCreatorLimit();
       if (wait) return reply({ error: `Too many tries. Try again in ${wait}s.` });
       await work(user, reply, data);
     });
   }
 
   socket.on("join", async (data, ack) => {
-    if (typeof ack !== "function" || joining || users.has(socket.id)) return;
+    if (typeof ack !== "function" || joining) return;
+    if (users.has(socket.id) || waiting.has(socket.id)) return;
     const name = clean(data?.name).slice(0, MAX_NAME);
     if (!name) return ack({ error: "Enter your name." });
 
@@ -212,20 +268,23 @@ function handleConnection(socket) {
       if (problem) return ack({ error: problem });
       if (!socket.connected) return; // left while we were checking
 
-      const roomId = room._id;
-      users.set(socket.id, { name, roomId, owner, isCreator });
-      // Enter the room before reading history, so no message is missed in between
-      socket.join([`room:${roomId}`, ownerChannel(roomId, owner)]);
-      ack({ ok: true, isCreator });
-      sendSystemMessage(roomId, `${name} joined`);
-      sendOnlineList(roomId);
-
-      const docs = await getRecentMessages(roomId, HISTORY_LIMIT);
-      socket.emit("history", docs.map((doc) => toChatMessage(doc, owner)));
+      const user = { name, roomId: room._id, owner, isCreator };
+      if (room.approval && !isCreator && !room.members?.includes(owner)) {
+        const wait = checkRequestLimit();
+        if (wait) return ack({ error: `Too many requests. Try again in ${Math.ceil(wait / 60)} min.` });
+        if (getWaiting(room._id).length >= MAX_WAITING) {
+          return ack({ error: "Too many people are waiting. Try again later." });
+        }
+        waiting.set(socket.id, user);
+        ack({ waiting: true });
+        return sendRequests(room._id);
+      }
+      await enterRoom(socket, user, () =>
+        ack({ ok: true, isCreator, approval: Boolean(room.approval) })
+      );
     } catch (err) {
       console.error("Join failed:", err.message);
-      if (users.has(socket.id)) socket.emit("notice", "Could not load old messages.");
-      else ack({ error: "Could not join. Please try again." });
+      ack({ error: "Could not join. Please try again." });
     } finally {
       joining = false;
     }
@@ -313,6 +372,54 @@ function handleConnection(socket) {
     reply({ ok: true });
   });
 
+  onCreatorRequest("allow", "That did not work. Please try again.", async (user, reply, id) => {
+    const person = waiting.get(id);
+    if (person?.roomId !== user.roomId) return reply({ error: "This person is no longer waiting." });
+    await addMembers(user.roomId, [person.owner]);
+    reply({ ok: true });
+    await admit(user.roomId, (other) => other.owner === person.owner);
+  });
+
+  onCreatorRequest("deny", "That did not work. Please try again.", async (user, reply, id) => {
+    if (waiting.get(id)?.roomId !== user.roomId) {
+      return reply({ error: "This person is no longer waiting." });
+    }
+    waiting.delete(id);
+    io.to(id).emit("denied");
+    reply({ ok: true });
+    sendRequests(user.roomId);
+  });
+
+  onCreatorRequest("set-approval", "That did not work. Please try again.", async (user, reply, on) => {
+    if (typeof on !== "boolean") return reply({ error: "Choose on or off." });
+    if (on) {
+      // People who are inside now should not have to ask later
+      const inside = [...users.values()].filter((other) => other.roomId === user.roomId);
+      await addMembers(user.roomId, inside.map((other) => other.owner));
+    }
+    await setApproval(user.roomId, on);
+    reply({ ok: true });
+    if (!on) await admit(user.roomId, () => true);
+  });
+
+  onCreatorRequest("remove-person", "That did not work. Please try again.", async (user, reply, id) => {
+    const { roomId } = user;
+    const person = users.get(id);
+    if (person?.roomId !== roomId) return reply({ error: "This person has already left." });
+    if (person.isCreator) return reply({ error: "The creator cannot be removed." });
+
+    await removeMember(roomId, person.owner); // first, so they cannot come straight back
+    for (const [otherId, other] of users) {
+      if (other.roomId !== roomId || other.owner !== person.owner || other.isCreator) continue;
+      users.delete(otherId);
+      io.to(otherId).emit("removed");
+      io.in(otherId).disconnectSockets();
+    }
+    reply({ ok: true });
+    sendSystemMessage(roomId, `${person.name} was removed`);
+    sendOnlineList(roomId);
+  });
+
   onCreatorRequest("delete-room", "Room could not be deleted. Please try again.", async (user, reply) => {
     const { roomId } = user;
     await deleteRoom(roomId); // first, so nobody new can come in
@@ -321,9 +428,20 @@ function handleConnection(socket) {
     for (const [id, other] of users) if (other.roomId === roomId) users.delete(id);
     toRoom(roomId).emit("room-deleted");
     io.in(`room:${roomId}`).disconnectSockets();
+    for (const [id] of getWaiting(roomId)) {
+      waiting.delete(id);
+      io.to(id).emit("room-deleted");
+      io.in(id).disconnectSockets();
+    }
   });
 
   socket.on("disconnect", () => {
+    const person = waiting.get(socket.id);
+    if (person) {
+      waiting.delete(socket.id);
+      sendRequests(person.roomId);
+    }
+
     const user = users.get(socket.id);
     if (!user) return;
 
