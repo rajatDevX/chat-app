@@ -1,10 +1,11 @@
 import { useState } from "react";
 import Avatar from "./Avatar.jsx";
 
-export default function JoinForm({ room, needsPassword, startName, error, onJoin }) {
+export default function JoinForm({ room, isCreator, asGuest, onSwitch, startName, error, onJoin }) {
   const [value, setValue] = useState(startName);
   const [password, setPassword] = useState("");
   const name = value.trim();
+  const needsPassword = room.hasPassword && (!isCreator || asGuest);
   const askPasswordOnly = needsPassword && Boolean(startName); // e.g. after a wrong password
   const isPublic = room.id === "public";
 
@@ -22,6 +23,16 @@ export default function JoinForm({ room, needsPassword, startName, error, onJoin
             ? "One public room. Pick a name and start talking."
             : "You have a link to this room. Pick a name to join."}
         </p>
+        {isCreator && (
+          <div className="creator-note">
+            {asGuest
+              ? "You are joining as a guest, like the people you invite."
+              : `You created this room in this browser, so you join as its creator${room.hasPassword ? " without the password" : ""}.`}{" "}
+            <button type="button" onClick={onSwitch}>
+              {asGuest ? "Join as creator" : "Join as a guest"}
+            </button>
+          </div>
+        )}
         <label htmlFor="name">Your name</label>
         <div className="name-row">
           <Avatar name={name || "?"} />

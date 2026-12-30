@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { socket } from "./socket.js";
-import { getCreatorKey, getUserKey } from "./keys.js";
+import { getUserKey } from "./keys.js";
 import Composer from "./Composer.jsx";
 import MessageList from "./MessageList.jsx";
 import OnlineList from "./OnlineList.jsx";
@@ -24,7 +24,7 @@ function mergeMessages(history, current) {
 }
 
 // onReject(message): the server did not let us in. onDeleted(): the room is gone.
-export default function ChatRoom({ room, name, password, onReject, onDeleted }) {
+export default function ChatRoom({ room, name, password, creatorKey, onReject, onDeleted }) {
   const [messages, setMessages] = useState([]);
   const [people, setPeople] = useState([]);
   const [typing, setTyping] = useState([]); // [{ id, name }]
@@ -50,7 +50,7 @@ export default function ChatRoom({ room, name, password, onReject, onDeleted }) 
     // Runs on the first connection and on every reconnect
     function handleConnect() {
       setMessages((list) => list.map((m) => ({ ...m, old: true })));
-      const details = { roomId: room.id, name, password, creatorKey: getCreatorKey(room.id) };
+      const details = { roomId: room.id, name, password, creatorKey };
       socket.timeout(15_000).emit("join", details, (timedOut, reply) => {
         if (!active) return;
         if (timedOut) return setError("No reply from the server. Please refresh the page.");

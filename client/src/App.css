@@ -70,6 +70,8 @@ input:focus-visible, button:focus-visible { outline: 3px solid #5b6ee0; outline-
 .join button:disabled { color: #b4badb; background: var(--ink-soft); }
 .join label span { font-weight: 400; color: #c6cbea; }
 .join a { color: var(--marigold); font-weight: 600; }
+.creator-note { padding: 12px 14px; border-radius: 10px; line-height: 1.45; background: var(--ink-soft); }
+.creator-note button { padding: 0; color: var(--marigold); text-decoration: underline; background: none; }
 .join p.join-error { margin: 0; color: #ffc9c2; }
 .join p.join-or { margin: 6px 0 0; }
 .join small { margin-top: 6px; color: #c6cbea; line-height: 1.45; }

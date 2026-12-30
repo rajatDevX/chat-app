@@ -10,6 +10,7 @@ export default function RoomPage({ roomId, startName }) {
   const [problem, setProblem] = useState(""); // the room cannot be opened
   const [me, setMe] = useState(startName ? { name: startName } : null);
   const [lastName, setLastName] = useState(startName);
+  const [asGuest, setAsGuest] = useState(false); // the creator tries the room as a guest
   const [joinError, setJoinError] = useState("");
 
   function loadRoom() {
@@ -30,6 +31,8 @@ export default function RoomPage({ roomId, startName }) {
     loadRoom();
   }
 
+  const creatorKey = getCreatorKey(roomId);
+
   if (problem) {
     return (
       <div className="join-page">
@@ -49,6 +52,7 @@ export default function RoomPage({ roomId, startName }) {
         room={room}
         name={me.name}
         password={me.password}
+        creatorKey={asGuest ? undefined : creatorKey}
         onReject={handleReject}
         onDeleted={() => setProblem("The creator deleted this room.")}
       />
@@ -57,7 +61,9 @@ export default function RoomPage({ roomId, startName }) {
   return (
     <JoinForm
       room={room}
-      needsPassword={room.hasPassword && !getCreatorKey(room.id)}
+      isCreator={Boolean(creatorKey)}
+      asGuest={asGuest}
+      onSwitch={() => setAsGuest(!asGuest)}
       startName={lastName}
       error={joinError}
       onJoin={handleJoin}
