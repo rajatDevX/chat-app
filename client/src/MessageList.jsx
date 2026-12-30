@@ -38,7 +38,7 @@ function AiDraft({ draft }) {
   );
 }
 
-export default function MessageList({ messages, drafts, onDelete }) {
+export default function MessageList({ messages, drafts, isCreator, onDelete }) {
   const listRef = useRef(null);
   const atBottomRef = useRef(true);
   const lastIdRef = useRef(null);
@@ -71,6 +71,7 @@ export default function MessageList({ messages, drafts, onDelete }) {
   // Stay at the bottom when the list changes size, e.g. a phone keyboard opens
   useEffect(() => {
     const observer = new ResizeObserver(() => {
+      if (!listRef.current) return; // the chat was just closed
       sizeRef.current = currentSize();
       if (atBottomRef.current) scrollToBottom();
     });
@@ -102,7 +103,7 @@ export default function MessageList({ messages, drafts, onDelete }) {
               )}
               <div className="bubble-row">
                 <div className="bubble">{m.text}</div>
-                {m.canDelete && (
+                {(m.canDelete || isCreator) && (
                   <button
                     type="button"
                     className="delete"

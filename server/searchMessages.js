@@ -1,4 +1,4 @@
-import { Message } from "./Message.js";
+import { inRoom, Message } from "./Message.js";
 import { startOfDay, toIndiaTime } from "./time.js";
 
 const MAX_RESULTS = 20;
@@ -39,7 +39,7 @@ function cleanText(value) {
 }
 
 // The input is written by the AI, so check it like any other outside input
-export async function searchMessages(input, ignoreId) {
+export async function searchMessages(input, roomId, ignoreId) {
   const filter = {};
 
   const keywords = (Array.isArray(input?.keywords) ? input.keywords : [])
@@ -65,7 +65,8 @@ export async function searchMessages(input, ignoreId) {
   if (Object.keys(filter).length === 0) throw new Error("Give at least one filter");
   filter._id = { $ne: ignoreId }; // the question itself is not an answer
 
-  const docs = await Message.find(filter)
+  // The room comes from us, never from the AI, so it cannot read other rooms
+  const docs = await Message.find({ ...filter, ...inRoom(roomId) })
     .sort({ _id: -1 })
     .limit(MAX_RESULTS)
     .maxTimeMS(3000)

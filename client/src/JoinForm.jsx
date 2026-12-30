@@ -1,20 +1,27 @@
 import { useState } from "react";
 import Avatar from "./Avatar.jsx";
 
-export default function JoinForm({ onJoin }) {
-  const [value, setValue] = useState("");
+export default function JoinForm({ room, needsPassword, startName, error, onJoin }) {
+  const [value, setValue] = useState(startName);
+  const [password, setPassword] = useState("");
   const name = value.trim();
+  const askPasswordOnly = needsPassword && Boolean(startName); // e.g. after a wrong password
+  const isPublic = room.id === "public";
 
   function handleSubmit(e) {
     e.preventDefault();
-    if (name) onJoin(name);
+    onJoin({ name, password });
   }
 
   return (
     <div className="join-page">
       <form className="join" onSubmit={handleSubmit}>
-        <h1>Come in, say hello.</h1>
-        <p>One public room. Pick a name and start talking.</p>
+        <h1>{isPublic ? "Come in, say hello." : room.name}</h1>
+        <p>
+          {isPublic
+            ? "One public room. Pick a name and start talking."
+            : "You have a link to this room. Pick a name to join."}
+        </p>
         <label htmlFor="name">Your name</label>
         <div className="name-row">
           <Avatar name={name || "?"} />
@@ -24,15 +31,32 @@ export default function JoinForm({ onJoin }) {
             onChange={(e) => setValue(e.target.value)}
             maxLength={20}
             autoComplete="off"
-            autoFocus
+            autoFocus={!askPasswordOnly}
           />
         </div>
-        <button disabled={!name}>Join the room</button>
+        {needsPassword && (
+          <>
+            <label htmlFor="password">Room password</label>
+            <input
+              id="password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              maxLength={100}
+              autoComplete="off"
+              autoFocus={askPasswordOnly}
+            />
+          </>
+        )}
+        {error && <p className="join-error" role="alert">{error}</p>}
+        <button disabled={!name || (needsPassword && !password)}>Join the room</button>
         <small>
-          Messages are public. When someone uses @ai or Catch me up, recent
-          messages go to Google Gemini, and Google may use them to improve its
-          products. Do not share private details.
+          {isPublic ? "Messages are public." : "Everyone in this room can read its messages."}{" "}
+          When someone uses @ai or Catch me up, recent messages go to Google
+          Gemini, and Google may use them to improve its products. Do not share
+          private details.
         </small>
+        <p className="join-or"><a href="/">Create your own room</a></p>
       </form>
     </div>
   );

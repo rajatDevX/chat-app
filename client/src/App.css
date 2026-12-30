@@ -53,7 +53,7 @@ input:focus-visible, button:focus-visible { outline: 3px solid #5b6ee0; outline-
 
 .ai-avatar { border-radius: 10px; color: var(--marigold); background: var(--ink); }
 
-/* Join screen */
+/* Home and join screens */
 .join-page {
   min-height: 100dvh;
   display: grid;
@@ -63,10 +63,15 @@ input:focus-visible, button:focus-visible { outline: 3px solid #5b6ee0; outline-
   background: var(--ink);
 }
 .join { width: 100%; max-width: 380px; display: grid; gap: 14px; }
+.join input { width: 100%; }
 .join h1 { font-size: 2.25rem; line-height: 1.1; letter-spacing: -0.02em; }
 .join p { margin-bottom: 14px; color: #c6cbea; }
 .join label { font-weight: 600; }
 .join button:disabled { color: #b4badb; background: var(--ink-soft); }
+.join label span { font-weight: 400; color: #c6cbea; }
+.join a { color: var(--marigold); font-weight: 600; }
+.join p.join-error { margin: 0; color: #ffc9c2; }
+.join p.join-or { margin: 6px 0 0; }
 .join small { margin-top: 6px; color: #c6cbea; line-height: 1.45; }
 .name-row { display: flex; align-items: center; gap: 12px; }
 .name-row input { flex: 1; }
@@ -84,13 +89,32 @@ input:focus-visible, button:focus-visible { outline: 3px solid #5b6ee0; outline-
 .chat { min-height: 0; display: flex; flex-direction: column; }
 .chat header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 8px;
   min-height: 60px;
   padding: 10px 20px;
   border-bottom: 1px solid var(--line);
 }
-.chat h1 { font-size: 1.15rem; }
+.chat h1 { flex: 1; min-width: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+.quiet {
+  flex: none;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--mist);
+  text-decoration: none;
+}
+a:focus-visible { outline: 3px solid #5b6ee0; outline-offset: 2px; }
+
+.settings { display: grid; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.settings label { font-weight: 600; font-size: 0.9rem; }
+.settings p { color: var(--muted); font-size: 0.9rem; }
+.settings-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-row input { flex: 1 1 180px; padding: 8px 12px; }
+.settings button { padding: 8px 12px; font-size: 0.9rem; }
+.settings .danger { color: #fff; background: var(--danger); }
 .people-toggle { display: none; padding: 8px 12px; font-size: 0.9rem; }
 
 .messages {
@@ -169,7 +193,9 @@ input:focus-visible, button:focus-visible { outline: 3px solid #5b6ee0; outline-
   .sidebar.open { display: block; }
   .chat { grid-row: 2; }
   .people-toggle { display: block; }
-  .chat header { padding: 10px 14px; }
+  .chat header { flex-wrap: wrap; padding: 10px 14px; }
+  .chat h1 { flex-basis: 100%; }
+  .settings { padding: 12px 14px; }
   .messages { padding: 14px; }
   .summary { padding: 8px 14px; }
   .message { max-width: 88%; }

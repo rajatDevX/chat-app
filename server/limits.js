@@ -1,7 +1,8 @@
 import { isIPv6 } from "node:net";
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 // Limits for one connection (one browser tab)
 const TAB_MESSAGES = [5, 10_000]; // 5 messages in any 10 seconds
@@ -15,6 +16,9 @@ const IP_CONNECTS = [30, MINUTE]; // new connections
 const IP_MESSAGES = [20, 10_000];
 const IP_AI = [6, MINUTE];
 const IP_AI_DAY = [20, DAY];
+const IP_WRONG_PASSWORDS = [10, 10 * MINUTE];
+const IP_NEW_ROOMS = [10, HOUR];
+const IP_ROOM_LOOKUPS = [60, MINUTE];
 
 // Allows `limit` uses in any `windowMs`
 function createLimiter([limit, windowMs]) {
@@ -27,6 +31,7 @@ function createLimiter([limit, windowMs]) {
       return times.length < limit ? 0 : Math.ceil((windowMs - (now - times[0])) / 1000);
     },
     use: () => times.push(Date.now()),
+    undo: () => times.pop(),
   };
 }
 
@@ -74,6 +79,9 @@ function getVisitor(ip) {
       messages: createLimiter(IP_MESSAGES),
       ai: createLimiter(IP_AI),
       aiDay: createLimiter(IP_AI_DAY),
+      wrongPasswords: createLimiter(IP_WRONG_PASSWORDS),
+      newRooms: createLimiter(IP_NEW_ROOMS),
+      roomLookups: createLimiter(IP_ROOM_LOOKUPS),
     });
   }
   const visitor = visitors.get(ip);
@@ -86,7 +94,18 @@ setInterval(() => {
   for (const [ip, visitor] of visitors) {
     if (!visitor.open && Date.now() - visitor.lastSeen > DAY) visitors.delete(ip);
   }
-}, 60 * MINUTE).unref();
+}, HOUR).unref();
+
+// The same idea for normal HTTP requests
+export function limitRequests(limiterName) {
+  return (req, res, next) => {
+    const ip = getIp({ headers: req.headers, address: req.socket.remoteAddress });
+    const wait = checkAll(getVisitor(ip)[limiterName])();
+    if (!wait) return next();
+    const time = wait > 90 ? `${Math.ceil(wait / 60)} minutes` : `${wait}s`;
+    res.status(429).json({ error: `Too many tries. Try again in ${time}.` });
+  };
+}
 
 // Socket.IO runs this before it accepts a connection
 export function limitConnections(socket, next) {
@@ -111,6 +130,7 @@ export function trackConnection(socket) {
   });
 
   return {
+    wrongPasswords: visitor.wrongPasswords,
     checkMessageLimit: checkAll(createLimiter(TAB_MESSAGES), visitor.messages),
     checkDeleteLimit: checkAll(createLimiter(TAB_DELETES)),
     checkAiLimit: checkAll(createLimiter(TAB_AI), visitor.ai, visitor.aiDay),

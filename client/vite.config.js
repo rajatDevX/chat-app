@@ -6,8 +6,9 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    // Forward Socket.IO traffic to our Node server
+    // Forward Socket.IO and API traffic to our Node server
     proxy: {
+      "/api": "http://localhost:3001",
       "/socket.io": { target: "http://localhost:3001", ws: true },
     },
   },

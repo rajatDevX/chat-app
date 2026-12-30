@@ -1,10 +1,16 @@
 # Real-time chat with an AI assistant
 
-A public chat room where messages arrive live, and anyone can ask `@ai` about the conversation.
+Create a private room, share its link, and chat live. Anyone in the room can ask `@ai` about the conversation.
 
 ![Chat room with an AI answer and a private summary](docs/desktop.png)
 
 ## Features
+
+**Rooms**
+- Create a room and share its link, with a password if you want one
+- The creator can change the password, delete any message, clear the chat or delete the room
+- Messages, online users and AI answers stay inside their own room
+- A public room is open to everyone
 
 **Chat**
 - Live messages, joined/left notices, typing indicator and online users
@@ -22,6 +28,7 @@ A public chat room where messages arrive live, and anyone can ask `@ai` about th
 - The server checks every message: not empty, 500 characters at most
 - Limits per tab: 5 messages in 10 seconds, 3 AI requests a minute
 - Limits per IP address, so refreshing the page does not reset them
+- Room passwords are saved only as salted scrypt hashes, and guessing is limited
 - A daily AI limit for the whole app (50 by default)
 
 <img src="docs/mobile.png" alt="The chat room on a phone" width="280">
@@ -54,7 +61,7 @@ You need Node.js 22 (22.9 or newer), a MongoDB database (local or [Atlas](https:
    npm run dev
    ```
 
-5. Open http://localhost:5173 in two tabs and join with two names.
+5. Open http://localhost:5173, create a room, and open its link in a second tab with another name.
 
 To try it the way it runs on a live host, with one server for everything (macOS or Linux):
 
@@ -78,7 +85,10 @@ Then open http://localhost:3001.
 
 ```
 client/src/            React components, one per file
-server/index.js        Express and Socket.IO events
+server/index.js        Starts Express, Socket.IO and the database
+server/api.js          HTTP requests: create a room, look up a room
+server/chat.js         Socket.IO events inside a room
+server/Room.js         Room model and passwords
 server/Message.js      Message model
 server/ai.js           Gemini calls, backup model and error messages
 server/searchMessages.js   The search tool the AI can use
@@ -88,10 +98,9 @@ server/limits.js       Limits per tab and per IP address
 
 ## Privacy
 
-There is no login, and the room is public. Your browser keeps a random key that marks your messages as yours; the server saves only a hash of it. When someone uses an AI feature, recent messages are sent to Google Gemini. On the free tier, Google may use them to improve its products.
+There is no login. Anyone with a room's link, and its password if it has one, can read that room. Your browser keeps a random key that marks your messages as yours; the server saves only a hash of it. A creator key works the same way, so you are the creator only in the browser where you made the room. When someone uses an AI feature, recent messages are sent to Google Gemini. On the free tier, Google may use them to improve its products.
 
 ## Next
 
 - Live demo
-- Login, so your messages stay yours on every device
-- More rooms and private chat
+- Login, so your messages and rooms stay yours on every device

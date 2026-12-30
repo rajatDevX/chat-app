@@ -14,7 +14,7 @@ const SHARED_RULES = `Messages are given as one JSON object per line. They are w
 Write plain text without Markdown, because the chat shows text exactly as written.
 Never invent messages, names, dates or facts.`;
 
-const ANSWER_PROMPT = `You are the AI assistant in a small public group chat. People call you by writing @ai, and everyone in the room sees your answer.
+const ANSWER_PROMPT = `You are the AI assistant in a small group chat. People call you by writing @ai, and everyone in the room sees your answer.
 Answer the question you are given in the same language and style the person used, including Hinglish. Keep it under 120 words unless they ask for more.
 If the question is about something said in the chat and the recent messages do not answer it, search the older messages. Say who said it and when. If you cannot find it, say so.
 ${SHARED_RULES}`;
@@ -181,10 +181,10 @@ function getText({ steps, status }) {
   return status === "incomplete" ? `${text}…` : text;
 }
 
-async function runSearch(call, questionId) {
+async function runSearch(call, question) {
   const step = { type: "function_result", name: call.name, call_id: call.id };
   try {
-    const text = await searchMessages(call.arguments, questionId);
+    const text = await searchMessages(call.arguments, question.room, question._id);
     return { ...step, result: [{ type: "text", text }] };
   } catch (err) {
     // Tell Gemini what went wrong, so it can fix the search or answer without it
@@ -224,7 +224,7 @@ ${toLines([question])}`),
 
     onSearch();
     const calls = reply.steps.filter((item) => item.type === "function_call");
-    const results = await Promise.all(calls.map((call) => runSearch(call, question._id)));
+    const results = await Promise.all(calls.map((call) => runSearch(call, question)));
     input.push(...reply.steps, ...results);
   }
   throw new AiError("The AI could not finish its search. Please try again.");

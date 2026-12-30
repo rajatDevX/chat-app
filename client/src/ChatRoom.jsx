@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { socket } from "./socket.js";
-import { getUserKey } from "./userKey.js";
+import { getCreatorKey, getUserKey } from "./keys.js";
 import Composer from "./Composer.jsx";
 import MessageList from "./MessageList.jsx";
 import OnlineList from "./OnlineList.jsx";
+import RoomSettings from "./RoomSettings.jsx";
 import Summary from "./Summary.jsx";
 import TypingLine from "./TypingLine.jsx";
 
@@ -22,7 +23,8 @@ function mergeMessages(history, current) {
   return [...byId.values()].sort((a, b) => a.time - b.time);
 }
 
-export default function ChatRoom({ name }) {
+// onReject(message): the server did not let us in. onDeleted(): the room is gone.
+export default function ChatRoom({ room, name, password, onReject, onDeleted }) {
   const [messages, setMessages] = useState([]);
   const [people, setPeople] = useState([]);
   const [typing, setTyping] = useState([]); // [{ id, name }]
@@ -30,10 +32,14 @@ export default function ChatRoom({ name }) {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const [showPeople, setShowPeople] = useState(false); // used on mobile only
+  const [isCreator, setIsCreator] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const typingTimers = new Map(); // socket id -> timer
     const deletedIds = new Set();
+    let active = true; // false once this screen is closed
 
     function stopTyping(id) {
       clearTimeout(typingTimers.get(id));
@@ -43,9 +49,16 @@ export default function ChatRoom({ name }) {
 
     // Runs on the first connection and on every reconnect
     function handleConnect() {
-      setConnected(true);
       setMessages((list) => list.map((m) => ({ ...m, old: true })));
-      socket.emit("join", name);
+      const details = { roomId: room.id, name, password, creatorKey: getCreatorKey(room.id) };
+      socket.timeout(15_000).emit("join", details, (timedOut, reply) => {
+        if (!active) return;
+        if (timedOut) return setError("No reply from the server. Please refresh the page.");
+        if (reply.error) return onReject(reply.error);
+        setError("");
+        setIsCreator(reply.isCreator);
+        setConnected(true);
+      });
     }
     // The server refused us, for example because of too many open tabs
     function handleConnectError(err) {
@@ -71,6 +84,9 @@ export default function ChatRoom({ name }) {
     function handleDeleted({ id }) {
       deletedIds.add(id); // the history may still be on its way with this message
       setMessages((old) => old.filter((m) => m.id !== id));
+    }
+    function handleCleared() {
+      setMessages([]);
     }
     function handleTyping(person) {
       clearTimeout(typingTimers.get(person.id));
@@ -105,6 +121,8 @@ export default function ChatRoom({ name }) {
     socket.on("message", handleMessage);
     socket.on("history", handleHistory);
     socket.on("deleted", handleDeleted);
+    socket.on("cleared", handleCleared);
+    socket.on("room-deleted", onDeleted);
     socket.on("notice", setError);
     socket.on("ai-start", handleAiStart);
     socket.on("ai-text", handleAiText);
@@ -116,6 +134,7 @@ export default function ChatRoom({ name }) {
     socket.connect();
 
     return () => {
+      active = false;
       typingTimers.forEach(clearTimeout);
       socket.off("connect", handleConnect);
       socket.off("connect_error", handleConnectError);
@@ -123,6 +142,8 @@ export default function ChatRoom({ name }) {
       socket.off("message", handleMessage);
       socket.off("history", handleHistory);
       socket.off("deleted", handleDeleted);
+      socket.off("cleared", handleCleared);
+      socket.off("room-deleted", onDeleted);
       socket.off("notice", setError);
       socket.off("ai-start", handleAiStart);
       socket.off("ai-text", handleAiText);
@@ -132,7 +153,7 @@ export default function ChatRoom({ name }) {
       socket.off("typing", handleTyping);
       socket.disconnect();
     };
-  }, [name]);
+  }, []); // the parent opens a new ChatRoom for another room or name
 
   function handleDelete(id) {
     if (!window.confirm("Delete this message for everyone?")) return;
@@ -141,6 +162,17 @@ export default function ChatRoom({ name }) {
       if (timedOut) setError("No reply from the server. Please try again.");
       else if (reply.error) setError(reply.error);
     });
+  }
+
+  async function copyLink() {
+    const link = window.location.origin + "/room/" + room.id;
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt("Copy this link:", link); // the browser blocked copying
+    }
   }
 
   // Someone who left cannot still be typing
@@ -158,7 +190,23 @@ export default function ChatRoom({ name }) {
 
       <main className="chat">
         <header>
-          <h1>Public room</h1>
+          <h1>{room.name}</h1>
+          {room.id !== "public" && (
+            <button type="button" className="quiet" onClick={copyLink}>
+              {copied ? "Link copied" : "Copy link"}
+            </button>
+          )}
+          {isCreator && (
+            <button
+              type="button"
+              className="quiet"
+              aria-expanded={showSettings}
+              onClick={() => setShowSettings(!showSettings)}
+            >
+              Settings
+            </button>
+          )}
+          <a className="quiet" href="/">Leave</a>
           <button
             type="button"
             className="people-toggle"
@@ -170,8 +218,9 @@ export default function ChatRoom({ name }) {
           </button>
         </header>
 
+        {isCreator && showSettings && <RoomSettings />}
         <Summary connected={connected} />
-        <MessageList messages={messages} drafts={drafts} onDelete={handleDelete} />
+        <MessageList messages={messages} drafts={drafts} isCreator={isCreator} onDelete={handleDelete} />
         <TypingLine names={typingNames} />
         {error && <p className="error" role="alert">{error}</p>}
         <Composer connected={connected} onError={setError} />

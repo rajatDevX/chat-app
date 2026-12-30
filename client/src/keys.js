@@ -12,3 +12,22 @@ export function getUserKey(name) {
     return undefined; // storage is blocked: messages are yours until you refresh
   }
 }
+
+// Whoever creates a room gets a creator key. It proves, in this browser only,
+// that the room is theirs.
+export function saveCreatorKey(roomId, key) {
+  try {
+    localStorage.setItem(`room-creator:${roomId}`, key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getCreatorKey(roomId) {
+  try {
+    return localStorage.getItem(`room-creator:${roomId}`) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
