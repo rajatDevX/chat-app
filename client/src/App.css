@@ -121,6 +121,16 @@ input:focus-visible, button:focus-visible { outline: 3px solid #5b6ee0; outline-
   overflow-wrap: anywhere;
 }
 .mine .bubble { background: var(--marigold); }
+.bubble-row { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.bubble-row .bubble { min-width: 0; }
+.mine .bubble-row { flex-direction: row-reverse; }
+.delete { flex: none; padding: 6px 8px; color: var(--muted); font-size: 0.8rem; background: none; }
+.delete:hover { color: var(--danger); }
+/* With a mouse, show the button only on the message being pointed at */
+@media (hover: hover) {
+  .delete { opacity: 0; }
+  .message:hover .delete, .delete:focus-visible { opacity: 1; }
+}
 
 .ai .bubble { background: var(--paper); border: 1.5px solid var(--ink); white-space: pre-wrap; }
 .ai em { color: var(--muted); font-style: normal; }

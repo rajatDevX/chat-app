@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import express from "express";
@@ -43,8 +43,17 @@ function clean(value) {
   return typeof value === "string" ? value.trim() : "";
 }
 
-// Turn a database document into the shape the client expects
-function toChatMessage(doc) {
+// Turns the browser's secret key into an owner id. We save only this hash, so
+// someone who can read the database still cannot act as another user.
+function getOwner(key) {
+  const secret = typeof key === "string" && key.length >= 20 ? key : randomUUID();
+  return "owner:" + createHash("sha256").update(secret).digest("hex");
+}
+
+// Turn a database document into the shape the client expects. `viewer` is the
+// owner id of the person who will see it.
+function toChatMessage(doc, viewer) {
+  const isOwner = Boolean(doc.owner) && doc.owner === viewer;
   return {
     id: String(doc._id),
     type: "chat",
@@ -52,11 +61,20 @@ function toChatMessage(doc) {
     text: doc.text,
     time: doc.createdAt.getTime(),
     ai: Boolean(doc.fromAi),
+    mine: isOwner && !doc.fromAi,
+    canDelete: isOwner, // also true for AI answers to your question
   };
 }
 
-async function getHistory() {
-  return (await getRecentMessages(HISTORY_LIMIT)).map(toChatMessage);
+async function getHistory(viewer) {
+  const docs = await getRecentMessages(HISTORY_LIMIT);
+  return docs.map((doc) => toChatMessage(doc, viewer));
+}
+
+// Sends a saved message to everyone. Only its owner is told that they may delete it.
+function sendToRoom(doc, send) {
+  send(io.to(doc.owner), toChatMessage(doc, doc.owner));
+  send(io.to("public").except(doc.owner), toChatMessage(doc));
 }
 
 // Every AI request goes through here, so the limits always apply
@@ -100,8 +118,9 @@ async function answerInRoom(question, checkAiLimit) {
       name: "AI",
       text: text.slice(0, MAX_AI_TEXT),
       fromAi: true,
+      owner: question.owner, // the person who asked may delete the answer
     });
-    room.emit("ai-end", { id, message: toChatMessage(doc) });
+    sendToRoom(doc, (to, message) => to.emit("ai-end", { id, message }));
   } catch (err) {
     if (started) room.emit("ai-end", { id });
     throw err;
@@ -124,7 +143,8 @@ function sendOnlineList() {
 }
 
 io.on("connection", (socket) => {
-  const { checkMessageLimit, checkAiLimit } = trackConnection(socket);
+  const { checkMessageLimit, checkDeleteLimit, checkAiLimit } = trackConnection(socket);
+  const owner = getOwner(socket.handshake.auth.key);
   let lastTyping = 0;
 
   socket.on("join", async (rawName) => {
@@ -133,12 +153,12 @@ io.on("connection", (socket) => {
 
     users.set(socket.id, name);
     // Enter the room before reading history, so no message is missed in between
-    socket.join("public");
+    socket.join(["public", owner]);
     sendSystemMessage(`${name} joined`);
     sendOnlineList();
 
     try {
-      socket.emit("history", await getHistory());
+      socket.emit("history", await getHistory(owner));
     } catch (err) {
       console.error("Could not load history:", err.message);
       socket.emit("notice", "Could not load old messages.");
@@ -175,8 +195,8 @@ io.on("connection", (socket) => {
     let doc;
     try {
       // Save first, then send to everyone
-      doc = await Message.create({ name, text });
-      io.to("public").emit("message", { ...toChatMessage(doc), senderId: socket.id });
+      doc = await Message.create({ name, text, owner });
+      sendToRoom(doc, (to, message) => to.emit("message", { ...message, senderId: socket.id }));
       reply({ ok: true });
     } catch (err) {
       console.error("Could not save message:", err.message);
@@ -189,6 +209,27 @@ io.on("connection", (socket) => {
       } catch (err) {
         socket.emit("notice", explainAiError(err));
       }
+    }
+  });
+
+  // The database deletes it only if both the id and the owner match
+  socket.on("delete", async (id, ack) => {
+    const reply = typeof ack === "function" ? ack : () => {};
+    if (!users.has(socket.id)) return reply({ error: "Join the chat first." });
+    if (typeof id !== "string" || !mongoose.isValidObjectId(id)) {
+      return reply({ error: "Message not found." });
+    }
+    const wait = checkDeleteLimit();
+    if (wait) return reply({ error: `Too many deletes. Try again in ${wait}s.` });
+
+    try {
+      const doc = await Message.findOneAndDelete({ _id: id, owner });
+      if (!doc) return reply({ error: "You can only delete your own messages." });
+      io.to("public").emit("deleted", { id });
+      reply({ ok: true });
+    } catch (err) {
+      console.error("Could not delete message:", err.message);
+      reply({ error: "Message could not be deleted. Please try again." });
     }
   });
 

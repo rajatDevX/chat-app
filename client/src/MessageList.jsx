@@ -38,9 +38,10 @@ function AiDraft({ draft }) {
   );
 }
 
-export default function MessageList({ messages, drafts }) {
+export default function MessageList({ messages, drafts, onDelete }) {
   const listRef = useRef(null);
   const atBottomRef = useRef(true);
+  const lastIdRef = useRef(null);
   const sizeRef = useRef(""); // last known size of the list
 
   function currentSize() {
@@ -61,7 +62,10 @@ export default function MessageList({ messages, drafts }) {
 
   // Follow new messages, unless the user has scrolled up to read old ones
   useEffect(() => {
-    if (atBottomRef.current || messages.at(-1)?.mine) scrollToBottom();
+    const last = messages.at(-1);
+    const isNew = last?.id !== lastIdRef.current;
+    lastIdRef.current = last?.id;
+    if (atBottomRef.current || (isNew && last?.mine)) scrollToBottom();
   }, [messages, drafts]);
 
   // Stay at the bottom when the list changes size, e.g. a phone keyboard opens
@@ -96,7 +100,19 @@ export default function MessageList({ messages, drafts }) {
                   <strong>{m.mine ? "You" : m.name}</strong> {formatTime(m.time)}
                 </div>
               )}
-              <div className="bubble">{m.text}</div>
+              <div className="bubble-row">
+                <div className="bubble">{m.text}</div>
+                {m.canDelete && (
+                  <button
+                    type="button"
+                    className="delete"
+                    aria-label={`Delete message: ${m.text.slice(0, 40)}`}
+                    onClick={() => onDelete(m.id)}
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
             </div>
           </li>
         );

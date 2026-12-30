@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { socket } from "./socket.js";
+import { getUserKey } from "./userKey.js";
 import Composer from "./Composer.jsx";
 import MessageList from "./MessageList.jsx";
 import OnlineList from "./OnlineList.jsx";
@@ -7,10 +8,17 @@ import Summary from "./Summary.jsx";
 import TypingLine from "./TypingLine.jsx";
 
 const TYPING_VISIBLE_MS = 3000;
+const HISTORY_LIMIT = 50; // same as in server/index.js
 
 // Combine saved and on-screen messages without duplicates, oldest first
 function mergeMessages(history, current) {
-  const byId = new Map([...history, ...current].map((m) => [m.id, m]));
+  // `old` messages were here before a reconnect. If the history should contain
+  // one but does not, it was deleted while we were offline.
+  const historyStart = history.length < HISTORY_LIMIT ? 0 : history[0].time;
+  const kept = current.filter(
+    (m) => !m.old || m.type === "system" || m.time < historyStart
+  );
+  const byId = new Map([...kept, ...history].map((m) => [m.id, m]));
   return [...byId.values()].sort((a, b) => a.time - b.time);
 }
 
@@ -25,6 +33,7 @@ export default function ChatRoom({ name }) {
 
   useEffect(() => {
     const typingTimers = new Map(); // socket id -> timer
+    const deletedIds = new Set();
 
     function stopTyping(id) {
       clearTimeout(typingTimers.get(id));
@@ -35,6 +44,7 @@ export default function ChatRoom({ name }) {
     // Runs on the first connection and on every reconnect
     function handleConnect() {
       setConnected(true);
+      setMessages((list) => list.map((m) => ({ ...m, old: true })));
       socket.emit("join", name);
     }
     // The server refused us, for example because of too many open tabs
@@ -47,17 +57,20 @@ export default function ChatRoom({ name }) {
       setDrafts([]);
     }
     function handleMessage(message) {
-      const mine = message.senderId === socket.id;
       // Skip it if the history already contained this message
       setMessages((old) =>
-        old.some((m) => m.id === message.id) ? old : [...old, { ...message, mine }]
+        old.some((m) => m.id === message.id) ? old : [...old, message]
       );
       if (message.senderId) stopTyping(message.senderId);
     }
     function handleHistory(history) {
-      setMessages((old) =>
-        mergeMessages(history.map((m) => ({ ...m, mine: false })), old)
+      setMessages((current) =>
+        mergeMessages(history.filter((m) => !deletedIds.has(m.id)), current)
       );
+    }
+    function handleDeleted({ id }) {
+      deletedIds.add(id); // the history may still be on its way with this message
+      setMessages((old) => old.filter((m) => m.id !== id));
     }
     function handleTyping(person) {
       clearTimeout(typingTimers.get(person.id));
@@ -91,6 +104,7 @@ export default function ChatRoom({ name }) {
     socket.on("disconnect", handleDisconnect);
     socket.on("message", handleMessage);
     socket.on("history", handleHistory);
+    socket.on("deleted", handleDeleted);
     socket.on("notice", setError);
     socket.on("ai-start", handleAiStart);
     socket.on("ai-text", handleAiText);
@@ -98,6 +112,7 @@ export default function ChatRoom({ name }) {
     socket.on("ai-end", handleAiEnd);
     socket.on("online", setPeople);
     socket.on("typing", handleTyping);
+    socket.auth = { key: getUserKey(name) };
     socket.connect();
 
     return () => {
@@ -107,6 +122,7 @@ export default function ChatRoom({ name }) {
       socket.off("disconnect", handleDisconnect);
       socket.off("message", handleMessage);
       socket.off("history", handleHistory);
+      socket.off("deleted", handleDeleted);
       socket.off("notice", setError);
       socket.off("ai-start", handleAiStart);
       socket.off("ai-text", handleAiText);
@@ -117,6 +133,15 @@ export default function ChatRoom({ name }) {
       socket.disconnect();
     };
   }, [name]);
+
+  function handleDelete(id) {
+    if (!window.confirm("Delete this message for everyone?")) return;
+    setError("");
+    socket.timeout(8000).emit("delete", id, (timedOut, reply) => {
+      if (timedOut) setError("No reply from the server. Please try again.");
+      else if (reply.error) setError(reply.error);
+    });
+  }
 
   // Someone who left cannot still be typing
   const typingNames = typing
@@ -146,7 +171,7 @@ export default function ChatRoom({ name }) {
         </header>
 
         <Summary connected={connected} />
-        <MessageList messages={messages} drafts={drafts} />
+        <MessageList messages={messages} drafts={drafts} onDelete={handleDelete} />
         <TypingLine names={typingNames} />
         {error && <p className="error" role="alert">{error}</p>}
         <Composer connected={connected} onError={setError} />

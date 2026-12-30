@@ -19,6 +19,7 @@ const messageSchema = new mongoose.Schema(
       },
     },
     fromAi: { type: Boolean, default: false },
+    owner: String, // who may delete it; never sent to browsers
   },
   // Mongoose fills in createdAt by itself
   { timestamps: { createdAt: true, updatedAt: false } }

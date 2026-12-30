@@ -6,6 +6,7 @@ const DAY = 24 * 60 * MINUTE;
 // Limits for one connection (one browser tab)
 const TAB_MESSAGES = [5, 10_000]; // 5 messages in any 10 seconds
 const TAB_AI = [3, MINUTE];
+const TAB_DELETES = [10, 10_000];
 
 // Limits for one IP address, so refreshing the page does not reset them.
 // They are higher, because people on the same WiFi share one IP address.
@@ -111,6 +112,7 @@ export function trackConnection(socket) {
 
   return {
     checkMessageLimit: checkAll(createLimiter(TAB_MESSAGES), visitor.messages),
+    checkDeleteLimit: checkAll(createLimiter(TAB_DELETES)),
     checkAiLimit: checkAll(createLimiter(TAB_AI), visitor.ai, visitor.aiDay),
   };
 }

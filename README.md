@@ -9,6 +9,7 @@ A public chat room where messages arrive live, and anyone can ask `@ai` about th
 **Chat**
 - Live messages, joined/left notices, typing indicator and online users
 - The last 50 messages load when you join
+- Delete your own messages, and the AI answers to your questions
 - Reconnects on its own and works on mobile
 
 **AI (Google Gemini)**
@@ -87,10 +88,10 @@ server/limits.js       Limits per tab and per IP address
 
 ## Privacy
 
-There is no login, and the room is public. When someone uses an AI feature, recent messages are sent to Google Gemini. On the free tier, Google may use them to improve its products.
+There is no login, and the room is public. Your browser keeps a random key that marks your messages as yours; the server saves only a hash of it. When someone uses an AI feature, recent messages are sent to Google Gemini. On the free tier, Google may use them to improve its products.
 
 ## Next
 
 - Live demo
-- Login, with edit and delete for your own messages
+- Login, so your messages stay yours on every device
 - More rooms and private chat
