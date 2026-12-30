@@ -1,5 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { socket } from "./socket.js";
+import Composer from "./Composer.jsx";
+import MessageList from "./MessageList.jsx";
+import OnlineList from "./OnlineList.jsx";
+import Summary from "./Summary.jsx";
+import TypingLine from "./TypingLine.jsx";
+
+const TYPING_VISIBLE_MS = 3000;
 
 // Combine saved and on-screen messages without duplicates, oldest first
 function mergeMessages(history, current) {
@@ -9,14 +16,22 @@ function mergeMessages(history, current) {
 
 export default function ChatRoom({ name }) {
   const [messages, setMessages] = useState([]);
-  const [online, setOnline] = useState(0);
+  const [people, setPeople] = useState([]);
+  const [typing, setTyping] = useState([]); // [{ id, name }]
+  const [drafts, setDrafts] = useState([]); // AI answers still being written
   const [connected, setConnected] = useState(false);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const bottomRef = useRef(null);
+  const [showPeople, setShowPeople] = useState(false); // used on mobile only
 
   useEffect(() => {
+    const typingTimers = new Map(); // socket id -> timer
+
+    function stopTyping(id) {
+      clearTimeout(typingTimers.get(id));
+      typingTimers.delete(id);
+      setTyping((old) => old.filter((t) => t.id !== id));
+    }
+
     // Runs on the first connection and on every reconnect
     function handleConnect() {
       setConnected(true);
@@ -24,102 +39,112 @@ export default function ChatRoom({ name }) {
     }
     function handleDisconnect() {
       setConnected(false);
+      setPeople([]);
+      setDrafts([]);
     }
     function handleMessage(message) {
       const mine = message.senderId === socket.id;
-      setMessages((old) => [...old, { ...message, mine }]);
+      // Skip it if the history already contained this message
+      setMessages((old) =>
+        old.some((m) => m.id === message.id) ? old : [...old, { ...message, mine }]
+      );
+      if (message.senderId) stopTyping(message.senderId);
+    }
+    function handleHistory(history) {
+      setMessages((old) =>
+        mergeMessages(history.map((m) => ({ ...m, mine: false })), old)
+      );
+    }
+    function handleTyping(person) {
+      clearTimeout(typingTimers.get(person.id));
+      typingTimers.set(
+        person.id,
+        setTimeout(() => stopTyping(person.id), TYPING_VISIBLE_MS)
+      );
+      setTyping((old) => [...old.filter((t) => t.id !== person.id), person]);
     }
 
-    function handleHistory(history) {
-      setMessages((old) => mergeMessages(history, old));
+    function changeDraft(id, change) {
+      setDrafts((old) => old.map((d) => (d.id === id ? { ...d, ...change(d) } : d)));
+    }
+    function handleAiStart({ id }) {
+      setDrafts((old) => [...old, { id, text: "", searching: false }]);
+    }
+    function handleAiText({ id, delta }) {
+      changeDraft(id, (d) => ({ text: d.text + delta }));
+    }
+    function handleAiSearch({ id }) {
+      changeDraft(id, () => ({ text: "", searching: true }));
+    }
+    // The finished answer replaces the draft; there is no message if it failed
+    function handleAiEnd({ id, message }) {
+      setDrafts((old) => old.filter((d) => d.id !== id));
+      if (message) handleMessage(message);
     }
 
     socket.on("connect", handleConnect);
     socket.on("disconnect", handleDisconnect);
     socket.on("message", handleMessage);
     socket.on("history", handleHistory);
-    socket.on("history-error", setError);
-    socket.on("online", setOnline);
+    socket.on("notice", setError);
+    socket.on("ai-start", handleAiStart);
+    socket.on("ai-text", handleAiText);
+    socket.on("ai-search", handleAiSearch);
+    socket.on("ai-end", handleAiEnd);
+    socket.on("online", setPeople);
+    socket.on("typing", handleTyping);
     socket.connect();
 
     return () => {
+      typingTimers.forEach(clearTimeout);
       socket.off("connect", handleConnect);
       socket.off("disconnect", handleDisconnect);
       socket.off("message", handleMessage);
       socket.off("history", handleHistory);
-      socket.off("history-error", setError);
-      socket.off("online", setOnline);
+      socket.off("notice", setError);
+      socket.off("ai-start", handleAiStart);
+      socket.off("ai-text", handleAiText);
+      socket.off("ai-search", handleAiSearch);
+      socket.off("ai-end", handleAiEnd);
+      socket.off("online", setPeople);
+      socket.off("typing", handleTyping);
       socket.disconnect();
     };
   }, [name]);
 
-  // Keep the newest message in view, also when the error line takes up space
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView();
-  }, [messages, error]);
-
-  function handleSubmit(e) {
-    e.preventDefault();
-    if (!text.trim() || !connected || sending) return;
-
-    setSending(true);
-    setError("");
-    // Clear the box only after the server confirms the message was saved
-    socket.timeout(8000).emit("message", text, (timedOut, reply) => {
-      setSending(false);
-      if (timedOut) {
-        setError("No reply from the server. Check the chat before sending again.");
-      } else if (reply.error) {
-        setError(reply.error);
-      } else {
-        setText("");
-      }
-    });
-  }
+  // Someone who left cannot still be typing
+  const typingNames = typing
+    .filter((t) => people.some((p) => p.id === t.id))
+    .map((t) => t.name);
+  const status = connected ? `${people.length} online` : "Connecting…";
 
   return (
-    <main className="card chat">
-      <header>
-        <h1>Public room</h1>
-        <span className="status">
-          {connected ? `${online} online` : "Connecting…"}
-        </span>
-      </header>
+    <div className="layout">
+      <aside className={showPeople ? "sidebar open" : "sidebar"} id="people">
+        <h2>{status}</h2>
+        <OnlineList people={people} myId={socket.id} />
+      </aside>
 
-      <ul className="messages" aria-live="polite">
-        {messages.map((m) =>
-          m.type === "system" ? (
-            <li key={m.id} className="system">{m.text}</li>
-          ) : (
-            <li key={m.id} className={m.mine ? "message mine" : "message"}>
-              <div className="meta">
-                {m.mine ? "You" : m.name} ·{" "}
-                {new Date(m.time).toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </div>
-              <div className="bubble">{m.text}</div>
-            </li>
-          )
-        )}
-        <li ref={bottomRef} aria-hidden="true" />
-      </ul>
+      <main className="chat">
+        <header>
+          <h1>Public room</h1>
+          <button
+            type="button"
+            className="people-toggle"
+            aria-expanded={showPeople}
+            aria-controls="people"
+            onClick={() => setShowPeople(!showPeople)}
+          >
+            {status}
+          </button>
+        </header>
 
-      {error && <p className="error" role="alert">{error}</p>}
-
-      <form className="composer" onSubmit={handleSubmit}>
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Type a message"
-          aria-label="Message"
-          readOnly={sending}
-          autoComplete="off"
-          autoFocus
-        />
-        <button disabled={!text.trim() || !connected || sending}>Send</button>
-      </form>
-    </main>
+        <Summary connected={connected} />
+        <MessageList messages={messages} drafts={drafts} />
+        <TypingLine names={typingNames} />
+        {error && <p className="error" role="alert">{error}</p>}
+        <Composer connected={connected} onError={setError} />
+      </main>
+    </div>
   );
 }
